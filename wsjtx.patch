@@ -1,0 +1,103 @@
+diff -ru a/widgets/mainwindow.cpp b/widgets/mainwindow.cpp
+--- a/widgets/mainwindow.cpp	2026-10-19 21:04:12.085716405 +0100
++++ b/widgets/mainwindow.cpp	2026-10-19 21:05:02.760795719 +0100
+@@ -9287,7 +9287,7 @@
+       msgsent[37]=0;
+     }
+ 
+-    {
++    if(m_mode!="JTTY") {                  // JTTY sets m_currentMessage when each message is accepted
+       auto temp = m_currentMessage;
+       m_currentMessage = QString::fromLatin1(msgsent);
+       if (m_currentMessage != temp) // check if tx message changed
+@@ -10079,9 +10079,12 @@
+ 
+ void MainWindow::stopTx()
+ {
+-  if (m_mode == "JTTY" && m_jttyTxActive) {
++  bool const jttyAborted = (m_mode == "JTTY" && m_jttyTxActive);
++  if (jttyAborted) {
+     interruptJttyTx();
+   }
++  m_jttyTxSymbols.clear();
++  m_jttyTxAbortStatus = jttyAborted;    // reported by the statusUpdate() below
+   if (m_tci_audio) Q_EMIT m_config.transceiver_modulator_stop();
+   else Q_EMIT endTransmitMessage ();
+   if (m_mode == "JTTY" && !m_tci_audio) {
+@@ -10101,6 +10104,7 @@
+     ptt0Timer.start(m_mode == "JTTY" ? 0 : 200);   //end-of-transmission sequencer delay
+     monitor (true);
+     statusUpdate ();
++    m_jttyTxAbortStatus = false;        // "JABORT" goes out in one Status only
+   }
+ }
+ 
+@@ -10110,6 +10114,7 @@
+       Q_EMIT m_config.transceiver_ptt (false);      //Lower PTT
+       monitor (true);
+       statusUpdate ();
++      m_jttyTxAbortStatus = false;      // "JABORT" goes out in one Status only
+   } else {
+     m_config.transceiver_ptt (false); //Lower PTT
+   }
+@@ -15947,6 +15952,13 @@
+ 
+ QString MainWindow::getTransmittedSymbols() const
+ {
++  if ("JTTY" == m_mode) {
++    // "J<requestId> s s s ..." while transmitting (one id per accepted message,
++    // including messages chained onto an active transmission); "JABORT" in the
++    // Status sent when a transmission is aborted; empty otherwise.
++    if (m_jttyTxAbortStatus) return QStringLiteral ("JABORT");
++    return m_transmitting ? m_jttyTxSymbols : QString {};
++  }
+   if (!m_transmitting) {
+     return {};
+   }
+diff -ru a/widgets/mainwindow.h b/widgets/mainwindow.h
+--- a/widgets/mainwindow.h	2026-10-19 21:04:12.086026907 +0100
++++ b/widgets/mainwindow.h	2026-10-19 21:04:30.329419662 +0100
+@@ -1291,6 +1291,10 @@
+   int m_jttyMessageStyle {0};            // Jtty::MessageStyle of the F1-F8 set shown
+   int m_jttyHisCallSnr = -10;            // SNR of the decode picked as DX call, for %R; reset when the DX call changes
+   qint64 m_jttyTciEnqueueId {0};
++  // UDP Status reporting of JTTY transmit symbols (one Status per accepted message)
++  QHash<qint64, QString> m_jttyPendingTxSymbols;  // requestId -> "J<id> s s s ..."
++  QString m_jttyTxSymbols;                         // symbols of the latest accepted message
++  bool m_jttyTxAbortStatus {false};                // next Status reports TxSymbols = "JABORT"
+   struct JttyQsoLine
+   {
+     qint64 messageId {0};
+diff -ru a/widgets/mainwindow_jtty.cpp b/widgets/mainwindow_jtty.cpp
+--- a/widgets/mainwindow_jtty.cpp	2026-10-19 21:04:12.085976382 +0100
++++ b/widgets/mainwindow_jtty.cpp	2026-10-19 21:05:02.762364386 +0100
+@@ -494,6 +494,17 @@
+ {
+   m_nsym_jtty=nsym;
+ 
++  // Keep the exact tones for this request so that the UDP Status sent when it
++  // is accepted carries them (see completeJttyTxEnqueue/getTransmittedSymbols).
++  if (!m_jttyTxActive) m_jttyPendingTxSymbols.clear ();   // drop entries of rejected requests
++  {
++    QStringList symbols;
++    symbols.reserve (nsym + 1);
++    symbols << QStringLiteral ("J%1").arg (requestId);
++    for (int i = 0; i < nsym; ++i) symbols << QString::number (itone[i]);
++    m_jttyPendingTxSymbols.insert (requestId, symbols.join (' '));
++  }
++
+   int nsps4=4*384;
+   float bt=2.0;
+   float fsample=48000.0;
+@@ -604,6 +615,11 @@
+   m_jttyTxQueueProgress = progress;
+   m_jttyTxActive = true;
+   m_transmitting = true;
++  // One UDP Status per accepted message (new or chained): Tx Message is the
++  // logical text, TxSymbols is "J<requestId> <tones...>".
++  m_jttyTxSymbols = m_jttyPendingTxSymbols.take (requestId);
++  m_jttyTxAbortStatus = false;
++  statusUpdate ();
+   write_all("Tx", message);
+   Q_EMIT jttyTextAccepted(requestId);
+ 

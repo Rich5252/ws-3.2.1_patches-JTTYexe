@@ -1,0 +1,62 @@
+WS build notes - written 2026-10-26
+
+Source:  ~/src/ws   (extract src/ws.tgz, then apply patches, CRLF-convert patches first with: sed 's/$/\r/')
+Patches, in order: wsjtx.patch, jttycode/ws-ftol-tcp.patch   (use patch -p1 --dry-run first)
+Build:   ~/build/ws-direct   (MSYS2 MinGW64 shell)
+Install: C:/msys64/home/office2/ws-install
+
+Configure:
+  mkdir -p ~/build/ws-direct && cd ~/build/ws-direct
+  cmake -G "MSYS Makefiles" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=C:/msys64/home/office2/ws-install -DWSJT_SKIP_MANPAGES=ON -DWSJT_GENERATE_DOCS=OFF ~/src/ws
+Build:   cmake --build . -- -j4
+Install: cmake --install .      (close ws.exe first)
+
+Run: ws.exe -p <port> --n1mm-rxtext-info   (do not use --mode jtty)
+
+=== Key CMakeCache entries ===
+Boost_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Boost-1.92.0
+Boost_INCLUDE_DIR:PATH=C:/msys64/ucrt64/include
+CMAKE_BUILD_TYPE:STRING=Release
+CMAKE_CXX_COMPILER:FILEPATH=C:/msys64/ucrt64/bin/c++.exe
+CMAKE_C_COMPILER:FILEPATH=C:/msys64/ucrt64/bin/cc.exe
+CMAKE_Fortran_COMPILER:FILEPATH=C:/msys64/ucrt64/bin/gfortran.exe
+CMAKE_INSTALL_PREFIX:PATH=C:/msys64/home/office2/ws-install
+FFTW3F_LIBRARY:FILEPATH=C:/msys64/ucrt64/lib/libfftw3f.dll.a
+FFTW3F_THREADS_LIBRARY:FILEPATH=C:/msys64/ucrt64/lib/libfftw3f_threads.dll.a
+FFTW3_INCLUDE_DIR:PATH=C:/msys64/ucrt64/include
+Qt5AxBase_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5AxBase
+Qt5AxContainer_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5AxContainer
+Qt5Core_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Core
+Qt5Gui_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Gui
+Qt5LinguistTools_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5LinguistTools
+Qt5Multimedia_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Multimedia
+Qt5Network_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Network
+Qt5PrintSupport_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5PrintSupport
+Qt5SerialPort_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5SerialPort
+Qt5Sql_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Sql
+Qt5Test_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Test
+Qt5WebSockets_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5WebSockets
+Qt5Widgets_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5Widgets
+Qt5_DIR:PATH=C:/msys64/ucrt64/lib/cmake/Qt5
+WSJT_BUILD_UTILS:BOOL=ON
+WSJT_CREATE_WINMAIN:BOOL=ON
+WSJT_FOX_OTP:BOOL=ON
+WSJT_GENERATE_DOCS:BOOL=OFF
+WSJT_PLUGIN_DESTINATION:PATH=plugins
+WSJT_QDEBUG_IN_RELEASE:BOOL=OFF
+WSJT_QDEBUG_TO_FILE:BOOL=OFF
+WSJT_QT_CONF_DESTINATION:PATH=bin
+WSJT_RIG_NONE_CAN_SPLIT:BOOL=OFF
+WSJT_SHARED_RUNTIME:BOOL=OFF
+WSJT_SKIP_MANPAGES:BOOL=ON
+WSJT_SOFT_KEYING:BOOL=ON
+WSJT_TRACE_CAT:BOOL=OFF
+WSJT_TRACE_CAT_POLLS:BOOL=OFF
+WSJT_TRACE_UDP:BOOL=OFF
+CMAKE_GENERATOR:INTERNAL=MSYS Makefiles
+CMAKE_HOME_DIRECTORY:INTERNAL=C:/msys64/home/office2/src/ws
+
+=== Tool versions ===
+cmake version 4.4.4
+gcc.exe (Rev6, Built by MSYS2 project) 16.2.0
+GNU Fortran (Rev6, Built by MSYS2 project) 16.2.0

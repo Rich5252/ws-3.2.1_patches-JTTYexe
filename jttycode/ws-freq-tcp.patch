@@ -1,0 +1,50 @@
+diff -ru a/widgets/MMTTYIF.cpp b/widgets/MMTTYIF.cpp
+--- a/widgets/MMTTYIF.cpp	2026-10-26 15:37:19.959778270 +0000
++++ b/widgets/MMTTYIF.cpp	2026-10-26 15:37:20.031962729 +0000
+@@ -211,6 +211,18 @@
+         } else {
+             emit log_message(QString("[TCP WARN] Ignoring invalid FTOL value <%1>").arg(content));
+         }
++    } else if (command == "RXFREQ" || command == "TXFREQ") {
++        // <RXFREQ:n>hz / <TXFREQ:n>hz - set the JTTY Rx / Tx audio frequency (Hz), e.g. <RXFREQ:4>1500
++        bool ok = false;
++        int const hz = content.trimmed().toInt(&ok);
++        if (ok && hz >= 200 && hz <= 5000) {
++            emit log_message(QString("[TCP INFO] %1 set to %2 Hz").arg(QString::fromLatin1(command)).arg(hz));
++            if (command == "RXFREQ") emit app_set_rxfreq(hz);
++            else emit app_set_txfreq(hz);
++        } else {
++            emit log_message(QString("[TCP WARN] Ignoring invalid %1 value <%2> (200..5000 Hz)")
++                             .arg(QString::fromLatin1(command)).arg(content));
++        }
+     } else if (command == "CLOSE") {
+         emit app_is_quitting();
+     } else {
+diff -ru a/widgets/MMTTYIF.hpp b/widgets/MMTTYIF.hpp
+--- a/widgets/MMTTYIF.hpp	2026-10-26 15:37:19.959902648 +0000
++++ b/widgets/MMTTYIF.hpp	2026-10-26 15:37:20.032161814 +0000
+@@ -25,6 +25,8 @@
+   void app_stop_tx();
+   void app_abort_tx();
+   void app_set_ftol(int hz);
++  void app_set_rxfreq(int hz);
++  void app_set_txfreq(int hz);
+ 
+   void message_received();
+   void log_message(const QString &msg);
+diff -ru a/widgets/mainwindow_jtty.cpp b/widgets/mainwindow_jtty.cpp
+--- a/widgets/mainwindow_jtty.cpp	2026-10-26 15:37:19.960108616 +0000
++++ b/widgets/mainwindow_jtty.cpp	2026-10-26 15:37:20.032180183 +0000
+@@ -1234,6 +1234,12 @@
+     connect(m_mmttyif, &MMTTYIF::app_set_ftol, this, [this](int hz) {
+         ui->sbFtol_2->setValue(hz);   // JTTY F Tol; the spin box clamps to its own 2..500 range
+     });
++    connect(m_mmttyif, &MMTTYIF::app_set_rxfreq, this, [this](int hz) {
++        ui->RxFreqSpinBox_2->setValue(hz);   // JTTY Rx freq (200..5000 Hz); syncs RxFreqSpinBox and the plotter
++    });
++    connect(m_mmttyif, &MMTTYIF::app_set_txfreq, this, [this](int hz) {
++        ui->TxFreqSpinBox_2->setValue(hz);   // JTTY Tx freq (200..5000 Hz)
++    });
+     connect(this, &MainWindow::jttyTextAccepted, this, &MainWindow::handleMmttyJttyAccepted);
+     connect(this, &MainWindow::jttyTextRejected, this, &MainWindow::handleMmttyJttyRejected);
+     connect(this, &MainWindow::jttyTextCompleted, this, &MainWindow::handleMmttyJttyCompleted);

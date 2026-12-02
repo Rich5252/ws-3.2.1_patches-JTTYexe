@@ -1,0 +1,44 @@
+diff -ru a/widgets/MMTTYIF.cpp b/widgets/MMTTYIF.cpp
+--- a/widgets/MMTTYIF.cpp
++++ b/widgets/MMTTYIF.cpp
+@@ -201,6 +201,16 @@
+         }
+     } else if (command == "ABORT") {
+         emit app_abort_tx();
++    } else if (command == "FTOL") {
++        // <FTOL:n>hz  - set the JTTY F Tol (Hz), e.g. <FTOL:3>100
++        bool ok = false;
++        int const hz = content.trimmed().toInt(&ok);
++        if (ok && hz > 0) {
++            emit log_message(QString("[TCP INFO] F Tol set to %1 Hz").arg(hz));
++            emit app_set_ftol(hz);
++        } else {
++            emit log_message(QString("[TCP WARN] Ignoring invalid FTOL value <%1>").arg(content));
++        }
+     } else if (command == "CLOSE") {
+         emit app_is_quitting();
+     } else {
+diff -ru a/widgets/MMTTYIF.hpp b/widgets/MMTTYIF.hpp
+--- a/widgets/MMTTYIF.hpp
++++ b/widgets/MMTTYIF.hpp
+@@ -24,6 +24,7 @@
+   void app_start_tx();
+   void app_stop_tx();
+   void app_abort_tx();
++  void app_set_ftol(int hz);
+ 
+   void message_received();
+   void log_message(const QString &msg);
+diff -ru a/widgets/mainwindow_jtty.cpp b/widgets/mainwindow_jtty.cpp
+--- a/widgets/mainwindow_jtty.cpp
++++ b/widgets/mainwindow_jtty.cpp
+@@ -1177,6 +1177,9 @@
+     connect(m_mmttyif, &MMTTYIF::app_start_tx, this, &MainWindow::handleMmttyStartTx);
+     connect(m_mmttyif, &MMTTYIF::app_stop_tx, this, &MainWindow::handleMmttyStopTx);
+     connect(m_mmttyif, &MMTTYIF::app_abort_tx, this, &MainWindow::handleMmttyAbortTx);
++    connect(m_mmttyif, &MMTTYIF::app_set_ftol, this, [this](int hz) {
++        ui->sbFtol_2->setValue(hz);   // JTTY F Tol; the spin box clamps to its own 2..500 range
++    });
+     connect(this, &MainWindow::jttyTextAccepted, this, &MainWindow::handleMmttyJttyAccepted);
+     connect(this, &MainWindow::jttyTextRejected, this, &MainWindow::handleMmttyJttyRejected);
+     connect(this, &MainWindow::jttyTextCompleted, this, &MainWindow::handleMmttyJttyCompleted);

@@ -1,0 +1,125 @@
+diff -ru a/main.cpp b/main.cpp
+--- a/main.cpp	2026-10-29 10:22:12.905724405 +0000
++++ b/main.cpp	2026-10-29 10:22:12.965856582 +0000
+@@ -179,6 +179,10 @@
+                                         , "Start each JTTY RXTEXT message line sent to the N1MM TCP port with UTC, audio frequency and SNR (hhmmss freq snr).");
+       parser.addOption (n1mm_rxtext_info_option);
+ 
++      QCommandLineOption n1mm_rxmsg_option (QStringList {} << "n1mm-rxmsg"
++                                        , "Also send every JTTY message state to the N1MM TCP port as <RXMSG:len>id|hhmmss|freq|snr|flags|text (all frequencies; flags 1=complete, 2=inside Rx freq +/- F Tol).");
++      parser.addOption (n1mm_rxmsg_option);
++
+       QCommandLineOption mode_option (QStringList {} << "mode"
+                                      , "Startup mode (ft8, ft4, jtty)."
+                                      , "mode");
+@@ -485,6 +489,7 @@
+           if (mmtty_port > 0) {
+               LOG_INFO("Starting JTTY/N1MM Logger interface on port: " << mmtty_port);
+               w.setJttyRxTextInfo(parser.isSet(n1mm_rxtext_info_option));
++              w.setJttyRxMsg(parser.isSet(n1mm_rxmsg_option));
+               w.initMMTTY(mmtty_port);
+           } else {
+               LOG_INFO("JTTY/N1MM Logger interface not enabled (no port or matching rig name provided).");
+diff -ru a/widgets/MMTTYIF.cpp b/widgets/MMTTYIF.cpp
+--- a/widgets/MMTTYIF.cpp	2026-10-29 10:22:12.913514843 +0000
++++ b/widgets/MMTTYIF.cpp	2026-10-29 10:22:12.966544360 +0000
+@@ -261,6 +261,18 @@
+     }
+ }
+ 
++void MMTTYIF::send_rxmsg(const QString &payload) {
++    // <RXMSG:len>id|hhmmss|freq|snr|flags|text  - len counts bytes (Latin-1)
++    if (isConnected() && !payload.isEmpty()) {
++        QByteArray const body = payload.toLatin1();
++        QByteArray msg = QByteArray("<RXMSG:") + QByteArray::number(body.size()) + '>' + body;
++        m_socket->write(msg);
++        m_socket->flush();
++
++        emit log_message(QString("[TCP SENT] %1").arg(QString::fromLatin1(msg)));
++    }
++}
++
+ void MMTTYIF::report_output_complete() {
+     if (isConnected()) {
+         QString msgToSend = "<OUTPUTCOMPLETE>";
+diff -ru a/widgets/MMTTYIF.hpp b/widgets/MMTTYIF.hpp
+--- a/widgets/MMTTYIF.hpp	2026-10-29 10:22:12.914699002 +0000
++++ b/widgets/MMTTYIF.hpp	2026-10-29 10:22:12.966475650 +0000
+@@ -34,6 +34,7 @@
+ 
+ public slots:
+   void echo_message_to_n1mm(const QString &message);
++  void send_rxmsg(const QString &payload);
+   void report_output_complete();
+   void report_ptt_state(bool is_on);
+   void shutdown();
+diff -ru a/widgets/mainwindow.h b/widgets/mainwindow.h
+--- a/widgets/mainwindow.h	2026-10-29 10:22:12.910647747 +0000
++++ b/widgets/mainwindow.h	2026-10-29 10:22:12.966369443 +0000
+@@ -1165,6 +1165,7 @@
+   void initMMTTY(quint16 port);
+   MMTTYIF *getMmttyIf() const;
+   void setJttyRxTextInfo(bool on) {m_jttyRxTextInfo = on;}   // --n1mm-rxtext-info
++  void setJttyRxMsg(bool on) {m_jttyRxMsg = on;}             // --n1mm-rxmsg
+ #endif
+   void set_mode_from_command_line(const QString& mode, bool lock_mode = false);
+ 
+@@ -1261,6 +1262,8 @@
+ #ifdef WIN32
+   MMTTYIF * m_mmttyif {nullptr};
+   bool m_jttyRxTextInfo {false};         // prefix new RXTEXT lines with "hhmmss freq snr  "
++  bool m_jttyRxMsg {false};              // also send <RXMSG> (full message state, all frequencies)
++  QHash<qint64, QString> m_jttyRxMsgSent; // messageId -> last state sent, to send changes only
+ #endif
+   bool m_modeLocked {false};
+   QScopedPointer<TxAudioQueue> m_jttyTxQueue {new TxAudioQueue};
+diff -ru a/widgets/mainwindow_jtty.cpp b/widgets/mainwindow_jtty.cpp
+--- a/widgets/mainwindow_jtty.cpp	2026-10-29 10:22:12.912170389 +0000
++++ b/widgets/mainwindow_jtty.cpp	2026-10-29 10:22:12.966950189 +0000
+@@ -296,6 +296,9 @@
+       m_jttyAllFreqLines.clear();
+       m_bDecoded = false;
+       m_jttyLastSavedWavK0 = -1;
++#ifdef WIN32
++      m_jttyRxMsgSent.clear();
++#endif
+   }
+   float f0 = ui->RxFreqSpinBox_2->value();
+   float ftol = ui->sbFtol_2->value();
+@@ -436,6 +439,36 @@
+ #endif
+   }
+ 
++#ifdef WIN32
++  if (m_mmttyif && m_jttyRxMsg) {
++    // <RXMSG:len>id|hhmmss|freq|snr|flags|text - the full text so far of every message
++    // that changed in this pass, on all frequencies. flags: 1 = complete (EOM decoded),
++    // 2 = inside the QSO window (Rx freq +/- F Tol). A receiver replaces the message
++    // with this id, so updates from different messages can never be interleaved.
++    for (auto const& update : updates) {
++      bool const admitted = std::any_of(m_jttyQsoLines.cbegin(), m_jttyQsoLines.cend(),
++                                        [&update] (JttyQsoLine const& l) {
++                                          return l.messageId == update.messageId;
++                                        });
++      int const flags = (update.complete ? 1 : 0) | (admitted ? 2 : 0);
++      QString const state = QStringLiteral("%1|%2|%3|%4").arg(qRound(update.frequency))
++                              .arg(update.snr).arg(flags).arg(update.text);
++      auto const sent = m_jttyRxMsgSent.constFind(update.messageId);
++      if (sent != m_jttyRxMsgSent.cend() && *sent == state) continue;
++      m_jttyRxMsgSent.insert(update.messageId, state);
++
++      auto const all = std::find_if(m_jttyAllFreqLines.cbegin(), m_jttyAllFreqLines.cend(),
++                                    [&update] (JttyDecodeLine const& l) {
++                                      return l.messageId == update.messageId;
++                                    });
++      QString time = all != m_jttyAllFreqLines.cend()
++          ? Jtty::jttyLineTimeLabel(all->messageStartUtc) : QString();
++      if (time.isEmpty()) time = QDateTime::currentDateTimeUtc().toString("hhmmss");
++      m_mmttyif->send_rxmsg(QStringLiteral("%1|%2|%3").arg(update.messageId).arg(time).arg(state));
++    }
++  }
++#endif
++
+   if (anyLineChanged || qsoDisplayOptionsChanged) renderJttyQsoLines ();
+   return anyEom;
+ }
